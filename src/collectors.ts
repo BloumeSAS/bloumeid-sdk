@@ -417,6 +417,22 @@ export function collectWebGL(): WebGLComponent {
   }
 }
 
+async function withSoftTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export async function collectWebGPU(): Promise<WebGPUComponent> {
   try {
     const nav = typeof navigator !== "undefined" ? (navigator as unknown as Record<string, unknown>) : {};
@@ -449,7 +465,7 @@ export async function collectWebGPU(): Promise<WebGPUComponent> {
       };
     }
 
-    const adapter = await gpu.requestAdapter();
+    const adapter = await withSoftTimeout(gpu.requestAdapter(), 600, null);
     if (!adapter) {
       return {
         available: false,
@@ -537,7 +553,8 @@ async function runSingleOfflineAudioRender(): Promise<{
   compressor.connect(ctx.destination);
   oscillator.start(0);
 
-  const renderedBuffer = await ctx.startRendering();
+  const renderedBuffer = await withSoftTimeout(ctx.startRendering(), 600, null);
+  if (!renderedBuffer) return null;
   const channelData = renderedBuffer.getChannelData(0);
   let sum = 0;
   const slice: string[] = [];
@@ -752,7 +769,7 @@ export async function collectMediaCodecs(): Promise<MediaCodecsComponent> {
       navigator.mediaDevices &&
       typeof navigator.mediaDevices.enumerateDevices === "function"
     ) {
-      const devices = await navigator.mediaDevices.enumerateDevices();
+      const devices = await withSoftTimeout(navigator.mediaDevices.enumerateDevices(), 500, []);
       for (const d of devices) {
         if (d.kind === "audioinput") audioInputCount += 1;
         else if (d.kind === "videoinput") videoInputCount += 1;
@@ -799,14 +816,16 @@ export async function collectMediaCodecs(): Promise<MediaCodecsComponent> {
       | undefined;
 
     if (kb && typeof kb.getLayoutMap === "function") {
-      const map = await kb.getLayoutMap();
-      const entries: string[] = [];
-      map.forEach((v, k) => {
-        entries.push(`${k}:${v}`);
-      });
-      entries.sort();
-      keyboardKeysCount = entries.length;
-      keyboardLayoutHash = sha256Hex(entries.join(","));
+      const map = await withSoftTimeout(kb.getLayoutMap(), 500, null);
+      if (map) {
+        const entries: string[] = [];
+        map.forEach((v, k) => {
+          entries.push(`${k}:${v}`);
+        });
+        entries.sort();
+        keyboardKeysCount = entries.length;
+        keyboardLayoutHash = sha256Hex(entries.join(","));
+      }
     }
   } catch {
     // Ignore keyboard layout errors
@@ -851,45 +870,49 @@ export function collectFonts(): FontsComponent {
       container.appendChild(span);
     }
     document.body.appendChild(container);
+    try {
+      const baseSpans = Array.from(container.children) as HTMLElement[];
+      baseFonts.forEach((base, idx) => {
+        const el = baseSpans[idx];
+        baseDimensions[base] = {
+          w: el ? el.offsetWidth : 0,
+          h: el ? el.offsetHeight : 0,
+        };
+      });
 
-    const baseSpans = Array.from(container.children) as HTMLElement[];
-    baseFonts.forEach((base, idx) => {
-      const el = baseSpans[idx];
-      baseDimensions[base] = {
-        w: el ? el.offsetWidth : 0,
-        h: el ? el.offsetHeight : 0,
-      };
-    });
+      const detected: string[] = [];
+      const probeSpan = document.createElement("span");
+      probeSpan.style.fontSize = "72px";
+      probeSpan.textContent = testString;
+      container.appendChild(probeSpan);
 
-    const detected: string[] = [];
-    const probeSpan = document.createElement("span");
-    probeSpan.style.fontSize = "72px";
-    probeSpan.textContent = testString;
-    container.appendChild(probeSpan);
-
-    for (const candidate of OS_FONT_CANDIDATES) {
-      let matched = false;
-      for (const base of baseFonts) {
-        probeSpan.style.fontFamily = `'${candidate}', ${base}`;
-        const w = probeSpan.offsetWidth;
-        const h = probeSpan.offsetHeight;
-        const baseDim = baseDimensions[base];
-        if (baseDim && (w !== baseDim.w || h !== baseDim.h)) {
-          matched = true;
-          break;
+      for (const candidate of OS_FONT_CANDIDATES) {
+        let matched = false;
+        for (const base of baseFonts) {
+          probeSpan.style.fontFamily = `'${candidate}', ${base}`;
+          const w = probeSpan.offsetWidth;
+          const h = probeSpan.offsetHeight;
+          const baseDim = baseDimensions[base];
+          if (baseDim && (w !== baseDim.w || h !== baseDim.h)) {
+            matched = true;
+            break;
+          }
+        }
+        if (matched) {
+          detected.push(candidate);
         }
       }
-      if (matched) {
-        detected.push(candidate);
+
+      return {
+        detected,
+        count: detected.length,
+        hash: sha256Hex(detected.join(",")),
+      };
+    } finally {
+      if (container.parentNode) {
+        container.parentNode.removeChild(container);
       }
     }
-
-    document.body.removeChild(container);
-    return {
-      detected,
-      count: detected.length,
-      hash: sha256Hex(detected.join(",")),
-    };
   } catch {
     return {
       detected: [],
