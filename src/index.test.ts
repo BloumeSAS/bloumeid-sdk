@@ -101,6 +101,7 @@ describe("@bloume/id v1.0.0 — 70+ Signals, Anti-Spoof, Dual API (ThumbmarkJS +
 
     const fonts = collectFonts();
     expect(fonts.hash).toHaveLength(64);
+    expect(document.body.children.length).toBe(0);
 
     const tz = collectTimezoneIntl();
     expect(tz.timezone.length).toBeGreaterThan(0);
