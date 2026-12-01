@@ -1048,16 +1048,26 @@ export async function collectUserAgentData(): Promise<UserAgentDataComponent> {
       fullVersionListHash: sha256Hex(stableStringify(high.fullVersionList ?? uaData.brands ?? [])),
     };
   } catch {
+    const fallbackBrands = (uaData.brands ?? []).map((b) => ({
+      brand: b.brand,
+      version: b.version,
+    }));
     return {
       userAgent: ua,
-      brands: [],
-      mobile: false,
-      platform: "unknown",
+      brands: fallbackBrands,
+      mobile:
+        typeof uaData.mobile === "boolean" ? uaData.mobile : /Mobi|Android/i.test(ua),
+      platform: String(
+        uaData.platform ||
+          (typeof navigator !== "undefined" ? navigator.platform || "unknown" : "unknown")
+      ),
       architecture: "unknown",
       bitness: "64",
       model: "",
       platformVersion: "",
-      fullVersionListHash: sha256Hex(ua),
+      fullVersionListHash: sha256Hex(
+        fallbackBrands.length > 0 ? stableStringify(fallbackBrands) : ua
+      ),
     };
   }
 }
@@ -1103,8 +1113,10 @@ export async function collectStorage(): Promise<StorageComponent> {
       typeof navigator.storage.estimate === "function"
     ) {
       const est = await navigator.storage.estimate();
-      quotaBytes = Number(est.quota ?? 0);
-      usageBytes = Number(est.usage ?? 0);
+      const rawQuota = Number(est.quota ?? 0);
+      const rawUsage = Number(est.usage ?? 0);
+      quotaBytes = Number.isFinite(rawQuota) && rawQuota >= 0 ? rawQuota : 0;
+      usageBytes = Number.isFinite(rawUsage) && rawUsage >= 0 ? rawUsage : 0;
     }
   } catch {
     quotaBytes = 0;
@@ -1236,7 +1248,10 @@ export async function collectWebRTC(timeoutMs = 250): Promise<WebRTCComponent> {
       if (settled) return;
       settled = true;
       try {
-        pc?.close();
+        if (pc) {
+          pc.onicecandidate = null;
+          pc.close();
+        }
       } catch {
         // Ignore close errors
       }
@@ -1268,6 +1283,7 @@ export async function collectWebRTC(timeoutMs = 250): Promise<WebRTCComponent> {
       };
       pc.createOffer()
         .then((offer) => {
+          if (settled) return undefined;
           sdpText = (offer.sdp ?? "").replace(/o=.*$/gm, "");
           return pc?.setLocalDescription(offer);
         })
@@ -1313,11 +1329,13 @@ export function collectConnection(): ConnectionComponent {
     };
   }
 
+  const rawRtt = Number(conn.rtt ?? 0);
+  const rawDownlink = Number(conn.downlink ?? 0);
   return {
     available: true,
     effectiveType: String(conn.effectiveType ?? "4g"),
-    rtt: Number(conn.rtt ?? 0),
-    downlink: Number(conn.downlink ?? 0),
+    rtt: Number.isFinite(rawRtt) && rawRtt >= 0 ? rawRtt : 0,
+    downlink: Number.isFinite(rawDownlink) && rawDownlink >= 0 ? rawDownlink : 0,
     saveData: Boolean(conn.saveData ?? false),
   };
 }
