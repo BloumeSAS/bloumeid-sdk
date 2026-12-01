@@ -484,4 +484,29 @@ describe("@bloume/id v1.0.0 — 70+ Signals, Anti-Spoof, Dual API (ThumbmarkJS +
     fetchSpy.mockRestore();
     clearTimeoutSpy.mockRestore();
   });
+
+  it("avoids false chromeObjectAnomaly on mobile Android Chrome UAs", async () => {
+    const origUaDesc = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+    try {
+      Object.defineProperty(navigator, "userAgent", {
+        value:
+          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        configurable: true,
+      });
+      const probeRes = await runAntiSpoofProbes({
+        canvas: collectCanvas(),
+        audio: await collectAudio(),
+        hardware: collectHardware(),
+        webgl: collectWebGL(),
+        languages: collectLanguages(),
+        storage: await collectStorage(),
+        timezoneIntl: collectTimezoneIntl(),
+      });
+      expect(probeRes.chromeObjectAnomaly).toBe(false);
+    } finally {
+      if (origUaDesc) {
+        Object.defineProperty(navigator, "userAgent", origUaDesc);
+      }
+    }
+  });
 });
