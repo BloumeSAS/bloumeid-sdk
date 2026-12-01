@@ -42,7 +42,7 @@ import type {
   UserAgentDataComponent,
 } from "./types";
 
-export const SDK_VERSION = "1.3.3";
+export const SDK_VERSION = "1.3.4";
 
 function normalizeVersionToken(raw: string): string {
   const parts = raw.split(".").filter((p) => /^\d+$/.test(p));
