@@ -37,8 +37,9 @@ export default defineConfig([
     },
     onSuccess: async () => {
       const srcFile = path.resolve("dist/bloumeid.global.js");
-      const targetDir = path.resolve("../../apps/web/public/sdk/v1");
-      if (fs.existsSync(srcFile)) {
+      const monorepoWebDir = path.resolve("../../apps/web");
+      if (fs.existsSync(srcFile) && fs.existsSync(monorepoWebDir)) {
+        const targetDir = path.join(monorepoWebDir, "public/sdk/v1");
         fs.mkdirSync(targetDir, { recursive: true });
         fs.copyFileSync(srcFile, path.join(targetDir, "bloumeid.js"));
       }
