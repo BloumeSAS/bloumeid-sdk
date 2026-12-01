@@ -509,4 +509,52 @@ describe("@bloume/id v1.0.0 — 70+ Signals, Anti-Spoof, Dual API (ThumbmarkJS +
       }
     }
   });
+
+  it("preserves low-entropy UA-CH hints on high-entropy error and sanitizes non-finite connection stats", async () => {
+    const { collectUserAgentData, collectConnection } = await import("./collectors");
+    const origUaDataDesc = Object.getOwnPropertyDescriptor(navigator, "userAgentData");
+    const origConnDesc = Object.getOwnPropertyDescriptor(navigator, "connection");
+    try {
+      Object.defineProperty(navigator, "userAgentData", {
+        value: {
+          brands: [{ brand: "Chromium", version: "131" }],
+          mobile: true,
+          platform: "Android",
+          getHighEntropyValues: async () => {
+            throw new Error("Permission denied");
+          },
+        },
+        configurable: true,
+      });
+      const uach = await collectUserAgentData();
+      expect(uach.brands).toEqual([{ brand: "Chromium", version: "131" }]);
+      expect(uach.mobile).toBe(true);
+      expect(uach.platform).toBe("Android");
+
+      Object.defineProperty(navigator, "connection", {
+        value: {
+          effectiveType: "4g",
+          rtt: Number.NaN,
+          downlink: Number.POSITIVE_INFINITY,
+          saveData: false,
+        },
+        configurable: true,
+      });
+      const conn = collectConnection();
+      expect(conn.available).toBe(true);
+      expect(conn.rtt).toBe(0);
+      expect(conn.downlink).toBe(0);
+    } finally {
+      if (origUaDataDesc) {
+        Object.defineProperty(navigator, "userAgentData", origUaDataDesc);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).userAgentData;
+      }
+      if (origConnDesc) {
+        Object.defineProperty(navigator, "connection", origConnDesc);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).connection;
+      }
+    }
+  });
 });
