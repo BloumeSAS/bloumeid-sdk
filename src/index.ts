@@ -42,7 +42,7 @@ import type {
   UserAgentDataComponent,
 } from "./types";
 
-export const SDK_VERSION = "1.3.6";
+export const SDK_VERSION = "1.3.7";
 
 function normalizeVersionToken(raw: string): string {
   const parts = raw.split(".").filter((p) => /^\d+$/.test(p));
@@ -121,9 +121,10 @@ function parseBrowserAndOsClient(
       else if (nt === "6.1") osVersion = "7";
       else osVersion = nt;
     }
-  } else if (ios) {
+  } else if (/iPhone|iPad|iPod|iOS/i.test(ua) || uaData?.platform === "iOS") {
     os = "iOS";
-    osVersion = (ios[1] ?? "").replace(/_/g, ".");
+    const iosVerMatch = ua.match(/(?:iPhone|CPU(?:\s+iPhone)?)\s+OS\s+([\d_]+)/i);
+    osVersion = (iosVerMatch?.[1] ?? ios?.[1] ?? uaData?.platformVersion ?? "").replace(/_/g, ".");
   } else if (mac || uaData?.platform === "macOS") {
     os = "macOS";
     osVersion = uaData?.platformVersion || (mac?.[1] ?? "").replace(/_/g, ".");
@@ -148,7 +149,10 @@ export class BloumeID {
 
   constructor(config: BloumeIDInitConfig = {}) {
     this.apiKey = config.apiKey ?? "";
-    this.endpoint = (config.endpoint ?? "").replace(/\/+$/, "");
+    this.endpoint = (config.endpoint ?? "")
+      .trim()
+      .replace(/\/+$/, "")
+      .replace(/\/api\/v1\/fingerprint$/i, "");
     this.options = {
       exclude: config.options?.exclude ?? [],
       timeout: config.options?.timeout ?? 5000,
@@ -401,7 +405,19 @@ export class BloumeID {
             platformVersion: "",
             fullVersionListHash: "excluded",
           })
-        : collectUserAgentData(),
+        : this.withCollectorTimeout(collectUserAgentData(), 300, {
+            userAgent: typeof navigator !== "undefined" ? navigator.userAgent || "" : "",
+            brands: [],
+            mobile:
+              typeof navigator !== "undefined" ? /Mobi|Android/i.test(navigator.userAgent || "") : false,
+            platform:
+              typeof navigator !== "undefined" ? navigator.platform || "unknown" : "unknown",
+            architecture: "unknown",
+            bitness: "64",
+            model: "",
+            platformVersion: "",
+            fullVersionListHash: sha256Hex("uach_timeout"),
+          }),
       this.isExcluded("storage")
         ? Promise.resolve({
             localStorage: false,
@@ -412,7 +428,15 @@ export class BloumeID {
             quotaBytes: 0,
             usageBytes: 0,
           })
-        : collectStorage(),
+        : this.withCollectorTimeout(collectStorage(), 300, {
+            localStorage: false,
+            sessionStorage: false,
+            indexedDB: false,
+            cachesApi: false,
+            serviceWorker: false,
+            quotaBytes: 0,
+            usageBytes: 0,
+          }),
       this.isExcluded("webrtc")
         ? Promise.resolve({
             available: false,
@@ -714,6 +738,8 @@ export class BloumeID {
             };
           }
           return normalizedResult;
+        } else {
+          void response.body?.cancel();
         }
       } catch {
         // Fallback to local deterministic evaluation when offline or standalone

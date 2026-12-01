@@ -557,4 +557,36 @@ describe("@bloume/id v1.0.0 — 70+ Signals, Anti-Spoof, Dual API (ThumbmarkJS +
       }
     }
   });
+
+  it("normalizes full /api/v1/fingerprint endpoints and detects iOS/iPadOS OS accurately", async () => {
+    const client = new BloumeID({
+      apiKey: "bid_pub_test_endpoint_norm",
+      endpoint: "https://id.bloume.fr/api/v1/fingerprint/",
+    });
+    expect(client.getOptions().endpoint).toBe("https://id.bloume.fr");
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("offline test mock"));
+    const origUaDesc = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+    try {
+      Object.defineProperty(navigator, "userAgent", {
+        value:
+          "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1",
+        configurable: true,
+      });
+      const res = await client.get();
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "https://id.bloume.fr/api/v1/fingerprint",
+        expect.objectContaining({ method: "POST" })
+      );
+      expect(res.os).toBe("iOS");
+      expect(res.osVersion).toBe("17.4");
+    } finally {
+      fetchSpy.mockRestore();
+      if (origUaDesc) {
+        Object.defineProperty(navigator, "userAgent", origUaDesc);
+      }
+    }
+  });
 });
