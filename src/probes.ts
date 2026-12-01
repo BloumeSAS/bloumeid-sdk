@@ -276,8 +276,10 @@ export async function runAntiSpoofProbes(params: {
 
   const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
   const isChromiumUa = /Chrome\/|Chromium\/|Edg\//i.test(ua);
+  const isMobileOrWebView = /Android|iPhone|iPad|Mobile|; wv\)/i.test(ua);
   const chromeObj = win.chrome as Record<string, unknown> | undefined;
-  const chromeObjectAnomaly = isChromiumUa && (!chromeObj || typeof chromeObj !== "object");
+  const chromeObjectAnomaly =
+    isChromiumUa && !isMobileOrWebView && (!chromeObj || typeof chromeObj !== "object");
   if (chromeObjectAnomaly) {
     reasons.push("Chromium UA missing window.chrome object");
   }
@@ -364,6 +366,7 @@ export async function runAntiSpoofProbes(params: {
   }
   const hasMozillaWebGlWithNonFirefoxUa =
     (params.webgl.vendor === "Mozilla" || params.webgl.renderer === "Mozilla") &&
+    ua.length > 0 &&
     !/Firefox\//i.test(ua);
   if (hasMozillaWebGlWithNonFirefoxUa) {
     torMarkerCount += 1;
